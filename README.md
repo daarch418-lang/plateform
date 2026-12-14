@@ -60,3 +60,4 @@ tests/             e2e.mjs (workflow test), screenshots.mjs
 
 There are no demo accounts, sample shipments, testimonials, certifications or statistics. The homepage figures are counted from the database. Testimonials appear only once staff record them with the customer's consent. Address, phone and carrier registration numbers (USDOT, MC, FMC OTI) appear only after the company enters its real details in **Admin → Content**.
 # plateform
+# plateform
