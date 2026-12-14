@@ -1,0 +1,760 @@
+// Database schema — PostgreSQL via Prisma.
+// Monetary values are stored as integer cents (USD). Weights in pounds (lb).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────── Identity & access ───────────────────────────
+
+enum RoleKey {
+  SUPER_ADMIN
+  OPERATIONS_MANAGER
+  SHIPPING_OFFICER
+  VAULT_MANAGER
+  CUSTOMER_SUPPORT
+  FINANCE_OFFICER
+  CUSTOMER
+}
+
+model Role {
+  key         RoleKey          @id
+  name        String
+  description String
+  permissions RolePermission[]
+}
+
+model Permission {
+  key         String           @id
+  description String
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleKey       RoleKey
+  permissionKey String
+  role          Role       @relation(fields: [roleKey], references: [key], onDelete: Cascade)
+  permission    Permission @relation(fields: [permissionKey], references: [key], onDelete: Cascade)
+
+  @@id([roleKey, permissionKey])
+}
+
+model User {
+  id               String    @id @default(cuid())
+  email            String    @unique
+  passwordHash     String
+  name             String
+  phone            String?
+  role             RoleKey   @default(CUSTOMER)
+  emailVerifiedAt  DateTime?
+  mfaEnabled       Boolean   @default(false)
+  mfaSecretEnc     String? // AES-256-GCM encrypted TOTP secret
+  failedLoginCount Int       @default(0)
+  lockedUntil      DateTime?
+  disabledAt       DateTime?
+  lastLoginAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  customer        Customer?
+  employee        Employee?
+  sessions        Session[]
+  tokens          VerificationToken[]
+  recoveryCodes   MfaRecoveryCode[]
+  notifications   Notification[]
+  auditLogs       AuditLog[]
+  ticketMessages  TicketMessage[]
+  trackingEvents  TrackingEvent[]
+  uploadedDocs    Document[]          @relation("DocUploader")
+  assignedTickets SupportTicket[]     @relation("TicketAssignee")
+
+  @@index([role])
+}
+
+model Session {
+  id          String    @id @default(cuid())
+  tokenHash   String    @unique // SHA-256 of the cookie token; raw token never stored
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mfaPending  Boolean   @default(false)
+  ip          String?
+  userAgent   String?
+  createdAt   DateTime  @default(now())
+  lastSeenAt  DateTime  @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  revokeCause String?
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+enum TokenType {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+}
+
+model VerificationToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      TokenType
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, type])
+}
+
+model MfaRecoveryCode {
+  id       String    @id @default(cuid())
+  userId   String
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash String
+  usedAt   DateTime?
+
+  @@index([userId])
+}
+
+model Customer {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  user          User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  accountNumber String   @unique
+  companyName   String?
+  addressLine1  String?
+  addressLine2  String?
+  city          String?
+  state         String?
+  postalCode    String?
+  country       String   @default("US")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  shipments      Shipment[]
+  quotations     Quotation[]
+  bookings       Booking[]
+  invoices       Invoice[]
+  inventory      VaultInventory[]
+  reservations   StorageReservation[]
+  accessRequests AccessRequest[]
+  documents      Document[]
+  tickets        SupportTicket[]
+  vaultActivity  VaultActivity[]
+}
+
+model Employee {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  user       User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  title      String
+  department String?
+  createdAt  DateTime @default(now())
+}
+
+// ─────────────────────────── Shipping ───────────────────────────
+
+enum ShippingMethod {
+  SEA
+  AIR
+  ROAD
+  EXPRESS
+}
+
+enum ShipmentStatus {
+  BOOKING_RECEIVED
+  SHIPMENT_CONFIRMED
+  CARGO_COLLECTED
+  PROCESSING
+  IN_TRANSIT
+  CUSTOMS_PROCESSING
+  ARRIVED_AT_DESTINATION
+  OUT_FOR_DELIVERY
+  DELIVERED
+  ON_HOLD
+  CANCELLED
+}
+
+model Shipment {
+  id                 String         @id @default(cuid())
+  trackingRef        String         @unique
+  customerId         String
+  customer           Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  bookingId          String?        @unique
+  booking            Booking?       @relation(fields: [bookingId], references: [id])
+  method             ShippingMethod
+  originCity         String
+  originCountry      String
+  destinationCity    String
+  destinationCountry String
+  cargoDescription   String
+  pieces             Int            @default(1)
+  weightLbs          Decimal?       @db.Decimal(12, 2)
+  bookingDate        DateTime       @default(now())
+  estimatedDelivery  DateTime?
+  deliveredAt        DateTime?
+  status             ShipmentStatus @default(BOOKING_RECEIVED)
+  internalNotes      String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  events    TrackingEvent[]
+  documents Document[]
+  invoices  Invoice[]
+
+  @@index([customerId])
+  @@index([status])
+}
+
+model TrackingEvent {
+  id          String         @id @default(cuid())
+  shipmentId  String
+  shipment    Shipment       @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  status      ShipmentStatus
+  location    String
+  description String
+  occurredAt  DateTime
+  createdById String
+  createdBy   User           @relation(fields: [createdById], references: [id])
+  createdAt   DateTime       @default(now())
+
+  @@index([shipmentId, occurredAt])
+}
+
+enum QuoteStatus {
+  NEW
+  REVIEWING
+  QUOTED
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+model Quotation {
+  id                String         @id @default(cuid())
+  reference         String         @unique
+  customerId        String?
+  customer          Customer?      @relation(fields: [customerId], references: [id])
+  contactName       String
+  contactEmail      String
+  contactPhone      String?
+  companyName       String?
+  method            ShippingMethod
+  serviceSlug       String?
+  originCity        String
+  originCountry     String
+  destinationCity   String
+  destinationCountry String
+  cargoDescription  String
+  weightLbs         Decimal?       @db.Decimal(12, 2)
+  dimensions        String?
+  readyDate         DateTime?
+  status            QuoteStatus    @default(NEW)
+  quotedAmountCents Int?
+  validUntil        DateTime?
+  responseNote      String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  booking Booking?
+
+  @@index([status])
+  @@index([customerId])
+}
+
+enum BookingStatus {
+  REQUESTED
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+model Booking {
+  id               String         @id @default(cuid())
+  reference        String         @unique
+  customerId       String
+  customer         Customer       @relation(fields: [customerId], references: [id])
+  quotationId      String?        @unique
+  quotation        Quotation?     @relation(fields: [quotationId], references: [id])
+  method           ShippingMethod
+  originAddress    String
+  destinationAddress String
+  pickupDate       DateTime
+  cargoDescription String
+  pieces           Int            @default(1)
+  weightLbs        Decimal?       @db.Decimal(12, 2)
+  status           BookingStatus  @default(REQUESTED)
+  notes            String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  shipment Shipment?
+
+  @@index([customerId])
+  @@index([status])
+}
+
+// ─────────────────────────── Finance ───────────────────────────
+
+enum InvoiceKind {
+  SHIPPING
+  STORAGE
+  OTHER
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PAID
+  VOID
+}
+
+model Invoice {
+  id             String        @id @default(cuid())
+  number         String        @unique
+  customerId     String
+  customer       Customer      @relation(fields: [customerId], references: [id])
+  kind           InvoiceKind
+  shipmentId     String?
+  shipment       Shipment?     @relation(fields: [shipmentId], references: [id])
+  reservationId  String?
+  reservation    StorageReservation? @relation(fields: [reservationId], references: [id])
+  currency       String        @default("USD")
+  subtotalCents  Int
+  taxCents       Int           @default(0)
+  totalCents     Int
+  status         InvoiceStatus @default(DRAFT)
+  issuedAt       DateTime?
+  dueAt          DateTime?
+  paidAt         DateTime?
+  notes          String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  lines    InvoiceLine[]
+  payments Payment[]
+
+  @@index([customerId])
+  @@index([status])
+}
+
+model InvoiceLine {
+  id          String  @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description String
+  quantity    Decimal @db.Decimal(12, 2)
+  unitCents   Int
+  totalCents  Int
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+model Payment {
+  id          String        @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice       @relation(fields: [invoiceId], references: [id])
+  provider    String        @default("stripe")
+  providerRef String        @unique // Stripe checkout session / payment intent id
+  amountCents Int
+  currency    String        @default("USD")
+  status      PaymentStatus @default(PENDING)
+  receiptUrl  String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([invoiceId])
+}
+
+// ─────────────────────────── Vault & storage ───────────────────────────
+
+enum VaultLocationType {
+  DOCUMENT_VAULT
+  SAFE_DEPOSIT
+  SECURE_CAGE
+  PALLET_BAY
+  CLIMATE_ROOM
+}
+
+model VaultLocation {
+  id          String            @id @default(cuid())
+  code        String            @unique
+  name        String
+  facility    String
+  zone        String?
+  type        VaultLocationType
+  capacity    Int               @default(1)
+  active      Boolean           @default(true)
+  notes       String?
+  createdAt   DateTime          @default(now())
+
+  inventory      VaultInventory[]
+  reservations   StorageReservation[]
+  accessRequests AccessRequest[]
+  activity       VaultActivity[]
+}
+
+enum InventoryStatus {
+  PENDING_INTAKE
+  IN_STORAGE
+  RELEASED
+}
+
+model VaultInventory {
+  id                 String          @id @default(cuid())
+  reference          String          @unique
+  customerId         String
+  customer           Customer        @relation(fields: [customerId], references: [id])
+  locationId         String
+  location           VaultLocation   @relation(fields: [locationId], references: [id])
+  description        String
+  category           String
+  quantity           Int             @default(1)
+  declaredValueCents Int?
+  status             InventoryStatus @default(PENDING_INTAKE)
+  intakeAt           DateTime?
+  releasedAt         DateTime?
+  notes              String?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  accessRequests AccessRequest[]
+  activity       VaultActivity[]
+  documents      Document[]
+
+  @@index([customerId])
+  @@index([locationId])
+}
+
+enum ReservationStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  ACTIVE
+  ENDED
+}
+
+model StorageReservation {
+  id          String            @id @default(cuid())
+  reference   String            @unique
+  customerId  String
+  customer    Customer          @relation(fields: [customerId], references: [id])
+  locationId  String?
+  location    VaultLocation?    @relation(fields: [locationId], references: [id])
+  storageType VaultLocationType
+  startDate   DateTime
+  endDate     DateTime?
+  description String
+  status      ReservationStatus @default(REQUESTED)
+  reviewNote  String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  invoices Invoice[]
+
+  @@index([customerId])
+  @@index([status])
+}
+
+enum AccessStatus {
+  REQUESTED
+  APPROVED
+  DENIED
+  COMPLETED
+  CANCELLED
+}
+
+model AccessRequest {
+  id           String         @id @default(cuid())
+  reference    String         @unique
+  customerId   String
+  customer     Customer       @relation(fields: [customerId], references: [id])
+  inventoryId  String?
+  inventory    VaultInventory? @relation(fields: [inventoryId], references: [id])
+  locationId   String?
+  location     VaultLocation? @relation(fields: [locationId], references: [id])
+  requestedFor DateTime
+  purpose      String
+  visitorName  String
+  visitorIdType String
+  status       AccessStatus   @default(REQUESTED)
+  reviewedById String?
+  reviewNote   String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([customerId])
+  @@index([status])
+}
+
+model VaultActivity {
+  id          String          @id @default(cuid())
+  customerId  String?
+  customer    Customer?       @relation(fields: [customerId], references: [id])
+  inventoryId String?
+  inventory   VaultInventory? @relation(fields: [inventoryId], references: [id])
+  locationId  String?
+  location    VaultLocation?  @relation(fields: [locationId], references: [id])
+  action      String
+  detail      String
+  actorId     String?
+  occurredAt  DateTime        @default(now())
+
+  @@index([customerId, occurredAt])
+  @@index([inventoryId])
+}
+
+// ─────────────────────────── Documents & media ───────────────────────────
+
+enum DocumentKind {
+  BILL_OF_LADING
+  AIR_WAYBILL
+  COMMERCIAL_INVOICE
+  PACKING_LIST
+  CUSTOMS
+  PROOF_OF_DELIVERY
+  STORAGE_RECEIPT
+  CONTRACT
+  OTHER
+}
+
+model Document {
+  id                String       @id @default(cuid())
+  kind              DocumentKind
+  title             String
+  storageKey        String       @unique
+  fileName          String
+  mimeType          String
+  sizeBytes         Int
+  sha256            String
+  customerId        String?
+  customer          Customer?    @relation(fields: [customerId], references: [id])
+  shipmentId        String?
+  shipment          Shipment?    @relation(fields: [shipmentId], references: [id])
+  inventoryId       String?
+  inventory         VaultInventory? @relation(fields: [inventoryId], references: [id])
+  visibleToCustomer Boolean      @default(true)
+  uploadedById      String
+  uploadedBy        User         @relation("DocUploader", fields: [uploadedById], references: [id])
+  createdAt         DateTime     @default(now())
+
+  @@index([customerId])
+  @@index([shipmentId])
+}
+
+enum VideoPlacement {
+  HOME_INTRO
+  OPERATIONS
+  PORT
+  WAREHOUSE
+  MISSION
+  CUSTOMER_INFO
+  PORTAL
+}
+
+model Video {
+  id           String         @id @default(cuid())
+  title        String
+  description  String
+  placement    VideoPlacement
+  // Either a public static path (/media/...) or a private storage key served by signed URL
+  src          String
+  poster       String?
+  subtitlesSrc String?
+  durationSec  Int?
+  credit       String? // licence / attribution line
+  isPublic     Boolean        @default(true)
+  published    Boolean        @default(true)
+  sortOrder    Int            @default(0)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([placement, published])
+}
+
+model MediaAsset {
+  id         String   @id @default(cuid())
+  title      String
+  src        String
+  credit     String?
+  mimeType   String
+  sizeBytes  Int
+  createdAt  DateTime @default(now())
+}
+
+// ─────────────────────────── Communication ───────────────────────────
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+}
+
+enum Audience {
+  PUBLIC
+  CUSTOMERS
+  STAFF
+}
+
+model Announcement {
+  id          String    @id @default(cuid())
+  title       String
+  body        String
+  audience    Audience  @default(CUSTOMERS)
+  videoId     String?
+  published   Boolean   @default(false)
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+}
+
+model Testimonial {
+  id              String   @id @default(cuid())
+  quote           String
+  author          String
+  company         String?
+  // Only shown publicly when the client's written consent is on file.
+  consentOnFile   Boolean  @default(false)
+  published       Boolean  @default(false)
+  createdAt       DateTime @default(now())
+}
+
+enum TicketStatus {
+  OPEN
+  PENDING_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model SupportTicket {
+  id           String         @id @default(cuid())
+  reference    String         @unique
+  customerId   String?
+  customer     Customer?      @relation(fields: [customerId], references: [id])
+  contactName  String?
+  contactEmail String?
+  contactPhone String?
+  source       String         @default("PORTAL") // PORTAL | CONTACT_FORM
+  subject      String
+  category     String
+  priority     TicketPriority @default(NORMAL)
+  status       TicketStatus   @default(OPEN)
+  assignedToId String?
+  assignedTo   User?          @relation("TicketAssignee", fields: [assignedToId], references: [id])
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  messages TicketMessage[]
+
+  @@index([status])
+  @@index([customerId])
+}
+
+model TicketMessage {
+  id        String        @id @default(cuid())
+  ticketId  String
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorId  String?
+  author    User?         @relation(fields: [authorId], references: [id])
+  body      String
+  internal  Boolean       @default(false) // staff-only note
+  createdAt DateTime      @default(now())
+}
+
+// ─────────────────────────── Audit & security (append-only) ───────────────────────────
+// UPDATE/DELETE on these two tables is blocked by database triggers (see migration),
+// and each row carries a SHA-256 hash chained to the previous row for tamper evidence.
+
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actorRole  String?
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+  prevHash   String
+  hash       String
+
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@index([createdAt])
+}
+
+enum Severity {
+  INFO
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model SecurityEvent {
+  id        BigInt   @id @default(autoincrement())
+  type      String
+  severity  Severity
+  userId    String?
+  email     String?
+  ip        String?
+  userAgent String?
+  path      String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+  prevHash  String
+  hash      String
+
+  ack SecurityEventAck?
+
+  @@index([type, createdAt])
+  @@index([ip, createdAt])
+  @@index([severity])
+}
+
+model SecurityEventAck {
+  eventId          BigInt        @id
+  event            SecurityEvent @relation(fields: [eventId], references: [id])
+  acknowledgedById String
+  note             String?
+  createdAt        DateTime      @default(now())
+}
+
+model RateLimitBucket {
+  key         String   @id
+  count       Int
+  windowStart DateTime
+}
+
+model CompanySetting {
+  key         String   @id
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
