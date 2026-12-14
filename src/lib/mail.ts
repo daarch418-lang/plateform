@@ -4,9 +4,13 @@ import { env } from "./env";
 
 let transport: Transporter | null = null;
 
+export function mailAvailable() {
+  return !env.isProd || Boolean(env.smtp.host);
+}
+
 export async function sendMail(msg: { to: string; subject: string; text: string }) {
+  if (!mailAvailable()) throw new Error("SMTP is not configured");
   if (!env.smtp.host) {
-    // Development only: production refuses to start without SMTP_HOST (env.ts).
     console.info(`\n[mail:dev] To: ${msg.to}\nSubject: ${msg.subject}\n${msg.text}\n`);
     return;
   }

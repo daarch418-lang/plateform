@@ -9,7 +9,7 @@ import { audit } from "@/lib/audit";
 import { securityEvent } from "@/lib/security";
 import { randomToken, sha256 } from "@/lib/crypto";
 import { hashPassword } from "@/lib/auth";
-import { sendMail } from "@/lib/mail";
+import { mailAvailable, sendMail } from "@/lib/mail";
 import { STAFF_ROLES, ROLES } from "@/lib/rbac";
 import { email as emailSchema } from "@/lib/validation";
 import type { FormState } from "@/components/ui/Form";
@@ -18,6 +18,7 @@ import { s } from "./util";
 /** Invites an employee: the account gets an unusable random password and a set-password link by email. */
 export async function inviteEmployee(_: FormState, fd: FormData): Promise<FormState> {
   const actor = await staffActor("employees.manage");
+  if (!mailAvailable()) return { message: "Invitation email is temporarily unavailable." };
   const email = emailSchema.safeParse(s(fd, "email"));
   const name = s(fd, "name"), title = s(fd, "title"), role = s(fd, "role") as RoleKey;
   if (!email.success || !name || !title || !STAFF_ROLES.includes(role)) return { message: "Name, email, job title and a staff role are required." };

@@ -1,25 +1,28 @@
 import "server-only";
 
-const building = process.env.NEXT_PHASE === "phase-production-build";
+function read(name: string): string {
+  return process.env[name]?.trim() ?? "";
+}
 
-export const REQUIRED_IN_PRODUCTION = ["APP_URL", "DATABASE_URL", "APP_ENCRYPTION_KEY", "APP_SIGNING_KEY", "SMTP_HOST"];
+const isProd = process.env.NODE_ENV === "production";
 
-function read(name: string, { requiredInProd = false } = {}): string {
-  const v = process.env[name]?.trim() ?? "";
-  if (!v && requiredInProd && process.env.NODE_ENV === "production" && !building) {
-    throw new Error(`Missing required environment variable: ${name}`);
+function appUrl(): string {
+  const base = read("APP_URL") || read("URL") || (isProd ? "" : "http://localhost:3000");
+  const url = URL.canParse(base) ? new URL(base) : null;
+  if (!url || (isProd && url.protocol !== "https:") || url.username || url.password) {
+    throw new Error("Set APP_URL to the site's public HTTPS address");
   }
-  return v;
+  return url.origin;
 }
 
 export const env = {
-  isProd: process.env.NODE_ENV === "production",
-  appUrl: (read("APP_URL", { requiredInProd: true }) || "http://localhost:3000").replace(/\/$/, ""),
-  encryptionKey: read("APP_ENCRYPTION_KEY", { requiredInProd: true }),
-  signingKey: read("APP_SIGNING_KEY", { requiredInProd: true }),
+  isProd,
+  get appUrl() { return appUrl(); },
+  encryptionKey: read("APP_ENCRYPTION_KEY"),
+  signingKey: read("APP_SIGNING_KEY"),
   trustedProxyHops: Number(read("TRUSTED_PROXY_HOPS") || "0"),
   smtp: {
-    host: read("SMTP_HOST", { requiredInProd: true }),
+    host: read("SMTP_HOST"),
     port: Number(read("SMTP_PORT") || "587"),
     user: read("SMTP_USER"),
     password: read("SMTP_PASSWORD"),

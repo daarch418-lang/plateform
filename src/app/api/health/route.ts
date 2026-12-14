@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    await db.$queryRaw`SELECT 1`;
+    await db.$queryRaw`SELECT 1 FROM "CompanySetting" LIMIT 1`;
     return NextResponse.json({ status: "ok" });
   } catch {
     return NextResponse.json({ status: "degraded" }, { status: 503 });

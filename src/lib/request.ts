@@ -7,8 +7,8 @@ import { env } from "./env";
  *
  * Production always runs behind a TLS-terminating proxy or load balancer that appends the real
  * client address to X-Forwarded-For. Only the entry added by the N trusted hops
- * (TRUSTED_PROXY_HOPS, required ≥ 1 in production) is used, so anything a client puts in the header
- * itself is ignored. X-Real-IP is never trusted: a client can send it.
+ * (a positive integer TRUSTED_PROXY_HOPS) is used, so anything a client puts in the header
+ * itself is ignored. Without a valid proxy count, production treats the address as unknown.
  *
  * With 0 hops (local development only) Next.js fills X-Forwarded-For with the socket address when the
  * client has not sent one; that value is used as-is and is not trustworthy, which is acceptable locally.
@@ -17,7 +17,7 @@ export async function requestMeta() {
   const h = await headers();
   const xff = (h.get("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   let ip: string | null = null;
-  if (env.trustedProxyHops > 0) {
+  if (Number.isSafeInteger(env.trustedProxyHops) && env.trustedProxyHops > 0) {
     ip = xff.length >= env.trustedProxyHops ? xff[xff.length - env.trustedProxyHops] : null;
   } else if (process.env.NODE_ENV !== "production") {
     ip = xff[xff.length - 1] ?? null;

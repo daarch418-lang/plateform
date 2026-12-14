@@ -2,13 +2,13 @@ import "server-only";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { env } from "./env";
 
-// Development-only fallback key derived from a fixed label. Production refuses to start without real keys (see env.ts).
 function key(material: string, label: string): Buffer {
   if (material) {
     const buf = Buffer.from(material, "base64");
     if (buf.length !== 32) throw new Error(`${label} must be 32 bytes, base64-encoded`);
     return buf;
   }
+  if (env.isProd) throw new Error(`Missing required environment variable: ${label}`);
   return createHash("sha256").update(`dev-only-${label}`).digest();
 }
 
