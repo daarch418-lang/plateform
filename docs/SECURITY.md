@@ -39,7 +39,7 @@ This document describes the controls built into the platform, how monitoring wor
 | Input validation | zod schemas on every form and action, with length limits; server-side allowlists for every status transition |
 | Uploads | Size limits; type checked by **file signature (magic bytes)**, not extension; random storage keys; private storage; rejected uploads are logged |
 | Clickjacking / sniffing | `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` |
-| Transport | HSTS (2 years, includeSubDomains); the app refuses to start in production without an `https` APP_URL |
+| Transport | HSTS (2 years, includeSubDomains); the app only generates production links from an HTTPS site URL |
 | Rate limiting | Postgres-backed limits on sign-in (per IP and per account), MFA, registration, password reset, contact/quote forms, tracking lookups and portal actions |
 | CSV export | Formula-injection characters (`= + - @`) are neutralised |
 | Payments | Stripe Checkout (hosted). No card data touches the server. Webhooks are verified by signature, and the amount and currency are checked before an invoice is marked paid. |

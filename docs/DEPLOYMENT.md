@@ -4,6 +4,12 @@ The application is a standard Node.js (≥ 20) Next.js server with a PostgreSQL 
 
 Use **company-owned** accounts for hosting, the database, DNS/domain, email, storage and Stripe. Never use a personal account. Enable MFA on every provider console.
 
+## Deploy on Netlify
+
+Netlify provisions PostgreSQL and applies the SQL in `netlify/database/migrations/` before a deploy becomes available. The app uses that database by default; an explicit `DATABASE_URL` keeps an existing PostgreSQL connection in use. Netlify still migrates its managed database, so if you use an external connection, migrate that database separately before deploying.
+
+Public pages do not require email, file storage, payment, or MFA configuration to render. The app uses Netlify's canonical site URL for generated links unless `APP_URL` overrides it. Features that need provider settings or keys remain unavailable until configured. The `/api/health` endpoint checks that the database connection and initial application schema are available; it does not check the optional integrations.
+
 ## 1. Provision services
 
 | Service | Requirements | Examples |
@@ -17,19 +23,19 @@ Use **company-owned** accounts for hosting, the database, DNS/domain, email, sto
 
 Set these in the host's secret manager, never in committed files. See `.env.example` for descriptions.
 
-Required in production (the server refuses to start without them; see `src/instrumentation.ts`):
+Settings for production features:
 
-- `APP_URL` — must be `https://…`
-- `DATABASE_URL` — append `sslmode=require`
+- `APP_URL` — an HTTPS address for email links and payment redirects; falls back to Netlify's `URL` when deployed there
+- `DATABASE_URL` — required only when not using Netlify Database; append `sslmode=require` to an external connection
 - `APP_ENCRYPTION_KEY`, `APP_SIGNING_KEY` — each from `openssl rand -base64 32`, and the two must differ
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, `SECURITY_ALERT_EMAIL`
 - `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `S3_ENDPOINT` for non-AWS providers
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`
-- `TRUSTED_PROXY_HOPS` — how many proxies sit in front of the app and append to `X-Forwarded-For`, at least `1`. Usually `1` on Vercel, Render, a single load balancer or nginx; `2` with a CDN such as Cloudflare in front of a load balancer. If it is set wrong, client IPs in security logs will be wrong or spoofable. To check, sign in with a wrong password from a known network and confirm Admin → Security shows that network's public IP.
+- `TRUSTED_PROXY_HOPS` — the verified number of proxies that append to `X-Forwarded-For`. Without a positive integer, production treats client IPs as unknown and shares IP-based limits across those requests. To check your configured value, sign in with a wrong password from a known network and confirm Admin → Security shows that network's public IP.
 
 Store `APP_ENCRYPTION_KEY` safely and separately from database backups. If it is lost, every user's MFA must be reset.
 
-## 3. Build and release
+## 3. Build and release outside Netlify
 
 ```bash
 npm ci
@@ -63,7 +69,7 @@ Uploads go through server actions (limit 200 MB, for corporate videos). Serverle
 
 ## 6. Go-live checklist
 
-- [ ] All production variables set; app starts without configuration errors
+- [ ] Production settings configured for each feature in use
 - [ ] `GET /api/health` returns `{"status":"ok"}`
 - [ ] Super Administrator created and MFA enrolled; `INITIAL_ADMIN_*` removed
 - [ ] Company profile completed in Admin → Content (legal name, address, phones, emails, hours, map coordinates; USDOT/MC/FMC numbers **only if issued**)

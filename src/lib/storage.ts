@@ -49,6 +49,7 @@ export async function validateUpload(file: File, allowed: string[], maxBytes: nu
 }
 
 export async function putObject(prefix: string, ext: string, buf: Buffer, mime: string) {
+  if (env.isProd && !useS3()) throw new Error("Persistent file storage is not configured");
   const key = `${prefix}/${new Date().toISOString().slice(0, 7)}/${randomToken(18)}.${ext}`;
   if (useS3()) {
     await client().send(new PutObjectCommand({ Bucket: env.s3.bucket, Key: key, Body: buf, ContentType: mime, ServerSideEncryption: env.s3.endpoint ? undefined : "AES256" }));

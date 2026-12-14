@@ -11,7 +11,7 @@ import {
 } from "@/lib/auth";
 import { randomToken, sha256 } from "@/lib/crypto";
 import { verifyTotp } from "@/lib/mfa";
-import { sendMail } from "@/lib/mail";
+import { mailAvailable, sendMail } from "@/lib/mail";
 import { ref } from "@/lib/refs";
 import { detectIpSpray, guardAction, isIpRestricted, rateLimit, securityEvent } from "@/lib/security";
 import { requestMeta } from "@/lib/request";
@@ -55,6 +55,7 @@ const registerSchema = z.object({
 });
 
 export async function register(_: FormState, fd: FormData): Promise<FormState> {
+  if (!mailAvailable()) return { message: "Account registration is temporarily unavailable." };
   if (!(await guardAction("register", 5, 3600))) return { message: "Too many sign-up attempts from your connection. Please try later." };
   const raw = Object.fromEntries([...fd.entries()].filter(([, v]) => typeof v === "string" && v !== "")) as Record<string, string>;
   const parsed = registerSchema.safeParse(raw);
@@ -185,6 +186,7 @@ export async function resendVerification(): Promise<FormState> {
   const s = await getSession();
   if (!s) redirect("/login");
   if (s.user.emailVerifiedAt) redirect("/portal");
+  if (!mailAvailable()) return { message: "Verification email is temporarily unavailable." };
   if (!(await rateLimit(`verify-resend:${s.userId}`, 3, 3600))) return { message: "Please wait before requesting another email." };
   await sendVerification(s.user);
   return { ok: true, message: "A new verification link has been sent." };
@@ -193,6 +195,7 @@ export async function resendVerification(): Promise<FormState> {
 // ───────────────────────── Password reset ─────────────────────────
 
 export async function forgotPassword(_: FormState, fd: FormData): Promise<FormState> {
+  if (!mailAvailable()) return { message: "Password reset email is temporarily unavailable." };
   const done = { ok: true, message: "If an account exists for that email, we have sent a password reset link. It expires in 1 hour." };
   if (!(await guardAction("forgot", 5, 3600))) return { message: "Too many requests from your connection. Please try later." };
   const parsed = emailSchema.safeParse(fd.get("email"));
