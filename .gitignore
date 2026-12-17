@@ -9,3 +9,4 @@ storage/*
 next-env.d.ts
 backups/
 tests/screenshots/
+tsconfig.tsbuildinfo

@@ -1,7 +1,7 @@
 import { getProfile, fullAddress, hasAddress } from "@/lib/settings";
 import { PageHero } from "@/components/ui/PageHero";
 import { ContactForm } from "./ContactForm";
-import { getSiteImages, isUploaded } from "@/lib/siteImages";
+import { getSiteImages } from "@/lib/siteImages";
 
 export const metadata = { title: "Contact" };
 

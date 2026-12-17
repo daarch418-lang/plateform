@@ -2,7 +2,7 @@ import { PageHero } from "@/components/ui/PageHero";
 import { currentUser } from "@/lib/auth";
 import { serviceBySlug } from "@/lib/content";
 import { QuoteForm } from "./QuoteForm";
-import { getSiteImages, isUploaded } from "@/lib/siteImages";
+import { getSiteImages } from "@/lib/siteImages";
 
 export const metadata = { title: "Get a Quote" };
 

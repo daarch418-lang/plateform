@@ -23,7 +23,7 @@ If a staff member loses their authenticator and recovery codes, a Super Administ
 Enter only true, verifiable information:
 
 - Legal name, brand name, tagline
-- Business emails (general, support, sales) and phones
+- Business emails (general, support, sales) and phones — pre-filled with info@crownstonevaultlogistics.com and +44 7436 739009, shown in the header, footer, contact page and mobile menu; change them here at any time
 - Registered office address, business hours, and map latitude/longitude (for the contact-page map)
 - **USDOT, MC and FMC OTI numbers only if the company has been issued them**; leave them blank otherwise and they stay hidden
 - Social links

@@ -1,12 +1,13 @@
 # Testing report
 
-**Date:** 2026-12-12 · **Build:** Next.js 15.5, Node 20+, PostgreSQL 16 (local) · **Browser:** Google Chrome via Playwright
+**Date:** 2026-12-17 · **Build:** Next.js 15.5, Node 20+, PostgreSQL 16 (local) · **Browser:** Google Chrome via Playwright
 
 ## Summary
 
 | Check | Result |
 |---|---|
 | TypeScript (`npm run typecheck`) | Pass — 0 errors |
+| ESLint (`npm run lint`, Next.js core-web-vitals + TypeScript rules) | Pass — 0 errors, 0 warnings |
 | Production build (`npm run build`) | Pass — all routes server-rendered (needed for per-request CSP nonces) |
 | End-to-end workflow test (`tests/e2e.mjs`) | **41 / 41 pass** on a fresh database |
 | Security headers / CSP | Verified: HSTS, nosniff, frame DENY, referrer and permissions policy, nonce-based CSP; no inline script without a nonce |
@@ -70,9 +71,16 @@ The e2e test creates throwaway data and **must run against a separate, disposabl
 createdb crownstone_test
 export DATABASE_URL="postgresql://USER@localhost:5432/crownstone_test?schema=public"
 npx prisma migrate deploy && npm run db:seed
-npx next dev -p 3000 > /tmp/dev.log 2>&1 &          # same DATABASE_URL
-E2E_MAIL_LOG=/tmp/dev.log npm run test:e2e
+APP_URL=http://localhost:3100 npx next dev -p 3100 > /tmp/dev.log 2>&1 &   # same DATABASE_URL; a separate port so it never hits your normal dev site
+E2E_BASE=http://localhost:3100 E2E_MAIL_LOG=/tmp/dev.log npm run test:e2e
 dropdb crownstone_test                                # afterwards
 ```
 
 The test uses the locally installed Google Chrome. Screenshots on failure go to `tests/screenshots/` (git-ignored).
+
+### Third pass (2026-12-17)
+
+16. **No branded error pages.** Unknown addresses and unexpected failures showed Next.js's default screens. Added a branded 404 page, an error page (shows a reference code, never internal details) and a last-resort error screen.
+17. Route-level loading skeletons were tried and removed: with a streaming boundary in place, protected pages could no longer return a real HTTP 404 or a server-side redirect (the automated isolation and role tests caught this). Forms and buttons keep their own pending states.
+18. **`npm run lint` could not run** (ESLint was not installed). Installed and configured it; it is now part of CI. Its findings (unused imports, a helper misnamed like a React hook) were fixed.
+19. New automated coverage: every admin page (27) and portal page (18) is opened and checked for errors; a Finance Officer is blocked from security, staff, audit, vault and content areas with each attempt logged; the 404 page; and the company phone and email on the contact page and footer, as working tap-to-call and email links.

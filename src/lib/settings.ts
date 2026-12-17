@@ -8,8 +8,8 @@ import { db, usesManagedDatabase } from "./db";
 
 /**
  * All public company facts live here and are edited in Admin → Website content.
- * Defaults deliberately contain NO address, phone, registration numbers, statistics
- * or credentials: the site hides any field that has not been filled in with real data.
+ * Defaults contain only the company's published email and phone — NO address, registration numbers,
+ * statistics or credentials: the site hides any field that has not been filled in with real data.
  */
 export const profileSchema = z.object({
   brandName: z.string().min(2).max(60),
@@ -53,7 +53,12 @@ export const aboutSchema = z.object({
 });
 export type About = z.infer<typeof aboutSchema>;
 
-const DEFAULT_PROFILE: Profile = profileSchema.parse({ brandName: "Crownstone Vault & Logistics", tagline: "Global Logistics. Secure Storage. Trusted Delivery." });
+const DEFAULT_PROFILE: Profile = profileSchema.parse({
+  brandName: "Crownstone Vault & Logistics",
+  tagline: "Global Logistics. Secure Storage. Trusted Delivery.",
+  email: "info@crownstonevaultlogistics.com",
+  phone: "+44 7436 739009",
+});
 
 const DEFAULT_ABOUT: About = aboutSchema.parse({
   mission: "To move and safeguard our clients' goods with precision, transparency and care — from first collection to final delivery.",

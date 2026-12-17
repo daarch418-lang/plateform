@@ -8,8 +8,8 @@ import { Logo } from "./Logo";
 
 type NavService = { slug: string; title: string };
 
-export function SiteHeader({ brand, hours, services, signedIn, portalHref }: {
-  brand: string; hours: string; services: NavService[]; signedIn: boolean; portalHref: string;
+export function SiteHeader({ brand, hours, phone, email, services, signedIn, portalHref }: {
+  brand: string; hours: string; phone: string; email: string; services: NavService[]; signedIn: boolean; portalHref: string;
 }) {
   const [open, setOpen] = useState(false);
   const [svc, setSvc] = useState(false);
@@ -32,6 +32,8 @@ export function SiteHeader({ brand, hours, services, signedIn, portalHref }: {
         <div className="container-site flex h-9 items-center justify-between text-[11px] font-medium text-ink/70">
           <span>{hours || "Global Logistics · Secure Storage · Trusted Delivery"}</span>
           <div className="flex items-center gap-5">
+            {phone && <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className="hidden lg:inline hover:text-ink">{phone}</a>}
+            {email && <a href={`mailto:${email}`} className="hidden lg:inline hover:text-ink">{email}</a>}
             <Link href="/track" className="hover:text-ink">Track a shipment</Link>
             <Link href={signedIn ? portalHref : "/login"} className="hover:text-ink">{signedIn ? "My account" : "Client login"}</Link>
           </div>
@@ -92,6 +94,12 @@ export function SiteHeader({ brand, hours, services, signedIn, portalHref }: {
                 <Link href="/quote" className="btn-yellow">Get a Quote</Link>
                 <Link href={signedIn ? portalHref : "/login"} className="btn-outline text-white">{signedIn ? "My account" : "Client login"}</Link>
               </div>
+              {(phone || email) && (
+                <div className="mt-8 space-y-2 text-[15px] text-white/70">
+                  {phone && <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className="block hover:text-brand-yellow">{phone}</a>}
+                  {email && <a href={`mailto:${email}`} className="block hover:text-brand-yellow">{email}</a>}
+                </div>
+              )}
             </nav>
           </motion.div>
         )}

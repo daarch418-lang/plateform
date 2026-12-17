@@ -22,6 +22,7 @@ npm run db:migrate              # applies netlify/database/migrations to the con
 npm run db:seed                 # roles, permissions and the video library (no customer data)
 npm run create-admin            # first Super Administrator (prompts for a password)
 npm run dev                     # http://localhost:3000
+npm run lint && npm run typecheck   # code checks
 ```
 
 To preview tracking, the portal and the admin with something in them, `npm run db:sample` adds one clearly labelled sample customer and in-transit shipment to your **local** database and prints its tracking code and customer login. It refuses to run in production. Remove sample data by resetting the local database (`npx prisma migrate reset`).

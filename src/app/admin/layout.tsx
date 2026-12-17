@@ -37,7 +37,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     { href: "/admin/security", label: "Security events", group: "Administration", perm: "security.view", badge: highEvents },
     { href: "/admin/audit", label: "Audit log", group: "Administration", perm: "security.view" },
   ];
-  const nav = all.filter((n) => !n.perm || can(user.role, n.perm)).map(({ perm: _p, ...n }) => n);
+  const nav = all.filter((n) => !n.perm || can(user.role, n.perm)).map((n) => ({ href: n.href, label: n.label, group: n.group, badge: n.badge }));
   return (
     <DashShell brand={p.brandName} area="Administration" nav={nav} userName={user.name} roleLabel={ROLES[user.role].name} unread={unread} notificationsHref="/admin/notifications" logoutAction={logout}>
       {children}

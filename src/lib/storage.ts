@@ -11,7 +11,7 @@ import { randomToken, sha256, sign, safeEqual } from "./crypto";
  * when configured, otherwise a local directory outside /public (development).
  */
 const LOCAL_ROOT = path.join(process.cwd(), "storage");
-const useS3 = () => !!env.s3.bucket;
+const s3Enabled = () => !!env.s3.bucket;
 
 let s3: S3Client | null = null;
 function client() {
@@ -51,7 +51,7 @@ export async function validateUpload(file: File, allowed: string[], maxBytes: nu
 export async function putObject(prefix: string, ext: string, buf: Buffer, mime: string) {
   if (env.isProd && !useS3()) throw new Error("Persistent file storage is not configured");
   const key = `${prefix}/${new Date().toISOString().slice(0, 7)}/${randomToken(18)}.${ext}`;
-  if (useS3()) {
+  if (s3Enabled()) {
     await client().send(new PutObjectCommand({ Bucket: env.s3.bucket, Key: key, Body: buf, ContentType: mime, ServerSideEncryption: env.s3.endpoint ? undefined : "AES256" }));
   } else {
     const full = path.join(LOCAL_ROOT, key);
@@ -62,14 +62,14 @@ export async function putObject(prefix: string, ext: string, buf: Buffer, mime: 
 }
 
 export async function deleteObject(key: string) {
-  if (useS3()) await client().send(new DeleteObjectCommand({ Bucket: env.s3.bucket, Key: key }));
+  if (s3Enabled()) await client().send(new DeleteObjectCommand({ Bucket: env.s3.bucket, Key: key }));
   else await unlink(path.join(LOCAL_ROOT, key)).catch(() => undefined);
 }
 
 /** Short-lived download link. Callers must authorise access BEFORE calling this. */
 export async function signedUrl(key: string, fileName: string, ttlSec = 300, inline = false) {
   const disposition = `${inline ? "inline" : "attachment"}; filename="${fileName.replace(/[^\w.\- ]/g, "_")}"`;
-  if (useS3()) {
+  if (s3Enabled()) {
     return getSignedUrl(client(), new GetObjectCommand({ Bucket: env.s3.bucket, Key: key, ResponseContentDisposition: disposition }), { expiresIn: ttlSec });
   }
   const exp = Math.floor(Date.now() / 1000) + ttlSec;
@@ -93,7 +93,7 @@ export async function readLocal(key: string) {
 
 /** Reads a small object's bytes server-side (used for subtitles, which browsers will not load cross-origin). */
 export async function readObject(key: string): Promise<Buffer> {
-  if (!useS3()) return readLocal(key);
+  if (!s3Enabled()) return readLocal(key);
   const res = await client().send(new GetObjectCommand({ Bucket: env.s3.bucket, Key: key }));
   return Buffer.from(await res.Body!.transformToByteArray());
 }

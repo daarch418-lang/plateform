@@ -9,7 +9,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
   const [p, user] = await Promise.all([getProfile(), currentUser()]);
   return (
     <>
-      <SiteHeader brand={p.brandName} hours={p.hours} services={SERVICES.map(({ slug, title }) => ({ slug, title }))} signedIn={!!user} portalHref={isStaff(user?.role) ? "/admin" : "/portal"} />
+      <SiteHeader brand={p.brandName} hours={p.hours} phone={p.phone} email={p.email} services={SERVICES.map(({ slug, title }) => ({ slug, title }))} signedIn={!!user} portalHref={isStaff(user?.role) ? "/admin" : "/portal"} />
       <main id="main">{children}</main>
       <SiteFooter p={p} />
     </>

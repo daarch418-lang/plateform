@@ -363,6 +363,87 @@ await step("customer sees milestones, document, invoice; public tracking works",
   await anon.close();
 });
 
+// ───────────── Every page renders ─────────────
+const BROKEN = /Something went wrong on our side|This page has left the terminal|Application error|Unhandled Runtime Error/;
+async function crawl(page, paths, label) {
+  const problems = [];
+  const errs = [];
+  const onErr = (e) => errs.push(e.message);
+  page.on("pageerror", onErr);
+  for (const path of paths) {
+    const r = await page.goto(BASE + path, { waitUntil: "domcontentloaded" });
+    const body = await page.locator("body").innerText();
+    if (!r || r.status() >= 400 || BROKEN.test(body)) problems.push(`${path} → ${r?.status()}`);
+    else if (!new URL(page.url()).pathname.startsWith(path.split("?")[0])) problems.push(`${path} redirected to ${page.url()}`);
+  }
+  page.off("pageerror", onErr);
+  expect(!problems.length && !errs.length, `${label}: ${[...problems, ...errs].join("; ")}`);
+}
+await step("every admin page renders for a Super Administrator", async () => {
+  const [sh, cu, inv, qt, tk] = await Promise.all([db.shipment.findFirst(), db.customer.findFirst(), db.invoice.findFirst(), db.quotation.findFirst(), db.supportTicket.findFirst()]);
+  await crawl(ap, [
+    "/admin", "/admin/shipments", "/admin/shipments/new", `/admin/shipments/${sh.id}`, "/admin/bookings", "/admin/quotes", `/admin/quotes/${qt.id}`,
+    "/admin/customers", `/admin/customers/${cu.id}`, "/admin/vault", "/admin/vault/reservations", "/admin/vault/access",
+    "/admin/invoices", "/admin/invoices/new", `/admin/invoices/${inv.id}`, "/admin/reports", "/admin/support", `/admin/support/${tk.id}`,
+    "/admin/content", "/admin/media", "/admin/announcements", "/admin/employees", "/admin/security", "/admin/security/report",
+    "/admin/audit", "/admin/notifications", "/account/security",
+  ], "admin");
+});
+await step("every portal page renders for a customer", async () => {
+  const sh = await db.shipment.findFirst({ where: { customer: { user: { email: custEmail } } } });
+  const inv = await db.invoice.findFirst({ where: { customerId: sh.customerId, status: { not: "DRAFT" } } });
+  const tk = await db.supportTicket.findFirst({ where: { customerId: sh.customerId } });
+  await crawl(cp, [
+    "/portal", "/portal/shipments", `/portal/shipments/${sh.trackingRef}`, "/portal/bookings", "/portal/bookings/new", "/portal/quotes",
+    "/portal/invoices", `/portal/invoices/${inv.id}`, "/portal/documents", "/portal/vault", "/portal/vault/reserve", "/portal/vault/access",
+    "/portal/support", "/portal/support/new", `/portal/support/${tk.id}`, "/portal/notifications", "/portal/profile", "/account/security",
+  ], "portal");
+});
+await step("company phone and email appear on the contact page and footer", async () => {
+  const ctx = await browser.newContext(desktop);
+  const p = await ctx.newPage();
+  await p.goto(BASE + "/contact");
+  const main = await p.locator("main").innerText(), foot = await p.locator("footer").innerText();
+  for (const s of ["+44 7436 739009", "info@crownstonevaultlogistics.com"]) expect(main.includes(s) && foot.includes(s), `${s} missing`);
+  expect(await p.locator('a[href="tel:+447436739009"]').count() >= 2, "phone is not a tap-to-call link");
+  expect(await p.locator('a[href="mailto:info@crownstonevaultlogistics.com"]').count() >= 2, "email is not a mailto link");
+  await ctx.close();
+});
+await step("unknown addresses show the branded 404 page", async () => {
+  const r = await cp.goto(BASE + "/no-such-page-" + stamp);
+  expect(r.status() === 404, `status ${r.status()}`);
+  await cp.getByText("This page has left the terminal.").waitFor();
+});
+await step("a Finance Officer is limited to finance areas", async () => {
+  const email = `e2e.finance.${stamp}@example.test`;
+  await db.user.create({ data: { email, name: "E2E Finance", role: "FINANCE_OFFICER", emailVerifiedAt: new Date(), passwordHash: await hash(PW), employee: { create: { title: "Finance" } } } });
+  const ctx = await browser.newContext(desktop);
+  const fp = await ctx.newPage();
+  await fp.goto(BASE + "/login");
+  await fp.getByLabel("Email").fill(email);
+  await fp.getByLabel("Password").fill(PW);
+  await fp.getByRole("button", { name: "Sign in" }).click();
+  await fp.waitForURL(/account\/security\?required=1/);
+  await fp.getByRole("button", { name: "Set up" }).click();
+  await fp.locator("code").waitFor();
+  const sec = (await fp.locator("code").innerText()).replace(/\s/g, "");
+  await fp.getByLabel("Code from your app").fill(otplib.authenticator.generate(sec));
+  await fp.getByRole("button", { name: "Turn on" }).click();
+  await fp.getByText("Two-step verification is on").waitFor();
+  await fp.goto(BASE + "/admin/invoices");
+  await fp.getByRole("heading", { level: 1 }).waitFor();
+  expect(new URL(fp.url()).pathname === "/admin/invoices", "finance officer could not open invoices");
+  const nav = await fp.getByRole("navigation", { name: "Administration" }).innerText();
+  expect(!/Security events|Employees|Audit log|Vault inventory/.test(nav), "restricted links visible in finance menu");
+  for (const path of ["/admin/security", "/admin/employees", "/admin/audit", "/admin/vault", "/admin/content"]) {
+    await fp.goto(BASE + path);
+    expect(fp.url().includes("/admin?denied=1"), `${path} was not blocked (${fp.url()})`);
+  }
+  const blocked = await db.securityEvent.count({ where: { type: "FORBIDDEN_ACCESS", email } });
+  expect(blocked >= 5, `expected 5 FORBIDDEN_ACCESS events, got ${blocked}`);
+  await ctx.close();
+});
+
 // ───────────── Isolation & abuse protections ─────────────
 await step("another customer cannot see this customer's shipment or document", async () => {
   const other = await db.user.create({ data: { email: cust2Email, name: "Other Co", emailVerifiedAt: new Date(), passwordHash: await hash(PW), customer: { create: { accountNumber: `CTEST${String(stamp).slice(-4)}` } } } });
