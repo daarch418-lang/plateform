@@ -6,7 +6,8 @@ import { db } from "@/lib/db";
 import { staffActor } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { aboutSchema, profileSchema } from "@/lib/settings";
-import { IMAGE_TYPES, VIDEO_TYPES, putObject, validateUpload, deleteObject } from "@/lib/storage";
+import { deleteObject } from "@/lib/storage";
+import { receiveFile } from "@/lib/uploads";
 import { securityEvent } from "@/lib/security";
 import type { FormState } from "@/components/ui/Form";
 import { opt, s } from "./util";
@@ -54,26 +55,17 @@ export async function uploadVideo(_: FormState, fd: FormData): Promise<FormState
   const actor = await staffActor("content.manage");
   const title = s(fd, "title"), placement = s(fd, "placement");
   if (!title || !PLACEMENTS.includes(placement)) return { message: "Title and category are required." };
-  const video = fd.get("video") as File;
-  const v = await validateUpload(video, VIDEO_TYPES, 200 * 1024 * 1024);
-  if ("error" in v) { await securityEvent("UPLOAD_REJECTED", "LOW", { userId: actor.id, metadata: { kind: "video", reason: v.error } }); return { message: v.error }; }
   const isPublic = placement !== "PORTAL" && fd.get("isPublic") !== "off";
-  const key = await putObject("videos", v.ext, v.buf, v.mime);
-  let poster: string | undefined, subtitles: string | undefined;
-  const posterFile = fd.get("poster") as File | null;
-  if (posterFile && posterFile.size) {
-    const p = await validateUpload(posterFile, IMAGE_TYPES, 8 * 1024 * 1024);
-    if ("error" in p) return { message: `Thumbnail: ${p.error}` };
-    poster = await putObject("posters", p.ext, p.buf, p.mime);
-  }
-  const subFile = fd.get("subtitles") as File | null;
-  if (subFile && subFile.size) {
-    const sub = await validateUpload(subFile, ["text/vtt"], 1024 * 1024);
-    if ("error" in sub) return { message: `Subtitles: ${sub.error}` };
-    subtitles = await putObject("subtitles", sub.ext, sub.buf, sub.mime);
-  }
+  const v = await receiveFile(fd, "video", "video", actor.id);
+  if (!v) return { message: "Please choose a video file." };
+  if ("error" in v) { await securityEvent("UPLOAD_REJECTED", "LOW", { userId: actor.id, metadata: { kind: "video", reason: v.error } }); return { message: v.error }; }
+  const p = await receiveFile(fd, "poster", "poster", actor.id);
+  if (p && "error" in p) { await deleteObject(v.key); return { message: `Thumbnail: ${p.error}` }; }
+  const sub = await receiveFile(fd, "subtitles", "subtitles", actor.id);
+  if (sub && "error" in sub) { await deleteObject(v.key); if (p) await deleteObject(p.key); return { message: `Subtitles: ${sub.error}` }; }
+  const key = v.key, poster = p?.key, subtitles = sub?.key;
   const row = await db.video.create({ data: { title: title.slice(0, 160), description: s(fd, "description").slice(0, 1000), placement: placement as never, src: key, poster: poster ? `/api/media/${encodeURIComponent(poster)}` : null, subtitlesSrc: subtitles ? `/api/media/${encodeURIComponent(subtitles)}` : null, credit: opt(fd, "credit"), isPublic, sortOrder: Number(s(fd, "sortOrder") || "0") } });
-  await audit(actor, "video.upload", "Video", row.id, { sha256: v.sha, size: v.buf.length });
+  await audit(actor, "video.upload", "Video", row.id, { sha256: v.sha, size: v.size });
   revalidatePath("/admin/media");
   return { ok: true, message: "Video uploaded." };
 }
@@ -146,18 +138,17 @@ export async function uploadSiteImage(_: FormState, fd: FormData): Promise<FormS
   const actor = await staffActor("content.manage");
   const slot = s(fd, "slot");
   if (!IMAGE_SLOTS[slot]) return { message: "Choose where the image should appear." };
-  const file = fd.get("image") as File | null;
-  if (!file || !file.size) return { message: "Choose an image file." };
-  const v = await validateUpload(file, IMAGE_TYPES, 15 * 1024 * 1024);
+  const v = await receiveFile(fd, "image", "siteImage", actor.id);
+  if (!v) return { message: "Choose an image file." };
   if ("error" in v) { await securityEvent("UPLOAD_REJECTED", "LOW", { userId: actor.id, metadata: { kind: "site-image", reason: v.error } }); return { message: v.error }; }
-  const key = await putObject("site-images", v.ext, v.buf, v.mime);
-  await db.mediaAsset.create({ data: { title: IMAGE_SLOTS[slot].label.slice(0, 160), src: key, credit: opt(fd, "credit"), mimeType: v.mime, sizeBytes: v.buf.length } });
+  const key = v.key;
+  await db.mediaAsset.create({ data: { title: IMAGE_SLOTS[slot].label.slice(0, 160), src: key, credit: opt(fd, "credit"), mimeType: v.mime, sizeBytes: v.size } });
   const overrides = await siteImageOverrides();
   const previous = overrides[slot];
   overrides[slot] = `/api/media/${encodeURIComponent(key)}`;
   await saveSetting("siteImages", overrides, actor.id);
   if (previous) await removeAsset(previous);
-  await audit(actor, "site_image.replace", "CompanySetting", "siteImages", { slot, sha256: v.sha, size: v.buf.length });
+  await audit(actor, "site_image.replace", "CompanySetting", "siteImages", { slot, sha256: v.sha, size: v.size });
   revalidatePath("/", "layout");
   return { ok: true, message: "Image updated on the website." };
 }

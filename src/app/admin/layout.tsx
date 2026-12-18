@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { getProfile } from "@/lib/settings";
 import { can, ROLES, type Permission } from "@/lib/rbac";
 import { DashShell, type NavItem } from "@/components/dash/DashShell";
+import { directUploadsEnabled } from "@/lib/storage";
 import { logout } from "@/app/(auth)/actions";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +41,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const nav = all.filter((n) => !n.perm || can(user.role, n.perm)).map((n) => ({ href: n.href, label: n.label, group: n.group, badge: n.badge }));
   return (
     <DashShell brand={p.brandName} area="Administration" nav={nav} userName={user.name} roleLabel={ROLES[user.role].name} unread={unread} notificationsHref="/admin/notifications" logoutAction={logout}>
+      {directUploadsEnabled() && <meta name="direct-uploads" content="1" />}
       {children}
     </DashShell>
   );

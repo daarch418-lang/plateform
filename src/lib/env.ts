@@ -7,7 +7,8 @@ function read(name: string): string {
 const isProd = process.env.NODE_ENV === "production";
 
 function appUrl(): string {
-  const base = read("APP_URL") || read("URL") || (isProd ? "" : "http://localhost:3000");
+  const vercel = read("VERCEL_PROJECT_PRODUCTION_URL");
+  const base = read("APP_URL") || (vercel ? `https://${vercel}` : "") || (isProd ? "" : "http://localhost:3000");
   const url = URL.canParse(base) ? new URL(base) : null;
   if (!url || (isProd && url.protocol !== "https:") || url.username || url.password) {
     throw new Error("Set APP_URL to the site's public HTTPS address");
@@ -21,6 +22,11 @@ export const env = {
   encryptionKey: read("APP_ENCRYPTION_KEY"),
   signingKey: read("APP_SIGNING_KEY"),
   trustedProxyHops: Number(read("TRUSTED_PROXY_HOPS") || "0"),
+  /**
+   * Header set (and overwritten) by the hosting platform with the real client IP. On Vercel this defaults to
+   * x-vercel-forwarded-for, which Vercel fills from the connection itself and clients cannot spoof.
+   */
+  clientIpHeader: read("CLIENT_IP_HEADER").toLowerCase() || (read("VERCEL") === "1" ? "x-vercel-forwarded-for" : ""),
   smtp: {
     host: read("SMTP_HOST"),
     port: Number(read("SMTP_PORT") || "587"),

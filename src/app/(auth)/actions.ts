@@ -11,7 +11,7 @@ import {
 } from "@/lib/auth";
 import { randomToken, sha256 } from "@/lib/crypto";
 import { verifyTotp } from "@/lib/mfa";
-import { mailAvailable, sendMail } from "@/lib/mail";
+import { mailAvailable, sendMail, trySendMail } from "@/lib/mail";
 import { ref } from "@/lib/refs";
 import { detectIpSpray, guardAction, isIpRestricted, rateLimit, securityEvent } from "@/lib/security";
 import { requestMeta } from "@/lib/request";
@@ -34,9 +34,9 @@ async function issueToken(userId: string, type: "EMAIL_VERIFY" | "PASSWORD_RESET
   return token;
 }
 
-async function sendVerification(user: { id: string; email: string; name: string }) {
+async function sendVerification(user: { id: string; email: string; name: string }): Promise<boolean> {
   const token = await issueToken(user.id, "EMAIL_VERIFY", 24);
-  await sendMail({
+  return trySendMail({
     to: user.email,
     subject: "Confirm your email address",
     text: `Hello ${user.name},\n\nConfirm your email address to activate your account:\n${env.appUrl}/verify-email/confirm?token=${token}\n\nThis link expires in 24 hours. If you did not create an account, ignore this email.`,
@@ -78,9 +78,10 @@ export async function register(_: FormState, fd: FormData): Promise<FormState> {
     },
   });
   await audit({ id: user.id, role: "CUSTOMER" }, "user.register", "User", user.id);
-  await sendVerification(user);
+  // If the email fails, the account still exists; the next page offers "Resend email".
+  const sent = await sendVerification(user);
   await createSession(user.id, user.role, false);
-  redirect("/verify-email");
+  redirect(sent ? "/verify-email" : "/verify-email?unsent=1");
 }
 
 // ───────────────────────── Login ─────────────────────────
@@ -188,7 +189,7 @@ export async function resendVerification(): Promise<FormState> {
   if (s.user.emailVerifiedAt) redirect("/portal");
   if (!mailAvailable()) return { message: "Verification email is temporarily unavailable." };
   if (!(await rateLimit(`verify-resend:${s.userId}`, 3, 3600))) return { message: "Please wait before requesting another email." };
-  await sendVerification(s.user);
+  if (!(await sendVerification(s.user))) return { message: "We couldn't send the email just now. Please try again in a few minutes." };
   return { ok: true, message: "A new verification link has been sent." };
 }
 
@@ -205,7 +206,7 @@ export async function forgotPassword(_: FormState, fd: FormData): Promise<FormSt
   if (!(await rateLimit(`forgot-user:${user.id}`, 3, 3600))) return done;
   const token = await issueToken(user.id, "PASSWORD_RESET", 1);
   await securityEvent("PASSWORD_RESET_REQUESTED", "LOW", { userId: user.id, email: user.email });
-  await sendMail({ to: user.email, subject: "Reset your password", text: `Reset your password using this link (valid for 1 hour):\n${env.appUrl}/reset-password?token=${token}\n\nIf you did not request this, you can ignore this email — your password will not change.` });
+  await trySendMail({ to: user.email, subject: "Reset your password", text: `Reset your password using this link (valid for 1 hour):\n${env.appUrl}/reset-password?token=${token}\n\nIf you did not request this, you can ignore this email — your password will not change.` });
   return done;
 }
 

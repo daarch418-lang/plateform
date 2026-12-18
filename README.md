@@ -18,7 +18,7 @@ Next.js 15 (App Router, Server Actions) · React 19 · TypeScript · Tailwind CS
 ```bash
 cp .env.example .env            # fill in DATABASE_URL and two keys: openssl rand -base64 32
 npm install
-npm run db:migrate              # applies netlify/database/migrations to the configured local database
+npm run db:migrate              # applies prisma/migrations to the configured local database
 npm run db:seed                 # roles, permissions and the video library (no customer data)
 npm run create-admin            # first Super Administrator (prompts for a password)
 npm run dev                     # http://localhost:3000

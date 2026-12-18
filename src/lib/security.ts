@@ -3,7 +3,7 @@ import type { Severity } from "@prisma/client";
 import { db } from "./db";
 import { appendChained } from "./ledger";
 import { requestMeta } from "./request";
-import { sendMail } from "./mail";
+import { trySendMail } from "./mail";
 import { env } from "./env";
 import { STAFF_ROLES } from "./rbac";
 
@@ -60,7 +60,7 @@ async function alertAdministrators(type: string, severity: Severity, info: Recor
     data: admins.map((a) => ({ userId: a.id, title: "Security alert", body, link: "/admin/security" })),
   });
   if (env.securityAlertEmail) {
-    await sendMail({
+    await trySendMail({
       to: env.securityAlertEmail,
       subject: `[Security] ${type} — ${severity}`,
       text: `${body}\n\nReview: ${env.appUrl}/admin/security\n\nThis alert was generated automatically. Evidence is preserved in the append-only security log.`,

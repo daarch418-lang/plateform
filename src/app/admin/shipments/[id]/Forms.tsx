@@ -3,6 +3,7 @@ import { useActionState } from "react";
 import { addTrackingEvent, uploadDocument } from "../../_actions/shipping";
 import { Field, FormMessage, Submit, type FormState } from "@/components/ui/Form";
 import { STATUS_LABEL } from "@/lib/format";
+import { DirectFileInput } from "@/components/ui/DirectFileInput";
 
 function nowLocal() {
   const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
@@ -38,7 +39,7 @@ export function DocUploadForm({ shipmentId, inventoryId, customerId }: { shipmen
         {["BILL_OF_LADING", "AIR_WAYBILL", "COMMERCIAL_INVOICE", "PACKING_LIST", "CUSTOMS", "PROOF_OF_DELIVERY", "STORAGE_RECEIPT", "CONTRACT", "OTHER"].map((k) => <option key={k} value={k}>{k.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}</option>)}
       </select></Field>
       <Field label="Title" name="title"><input id="title" name="title" className="input" /></Field>
-      <Field label="File (PDF, PNG, JPG, WebP · max 20 MB)" name="file"><input id="file" name="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" className="block w-full text-[13px]" required /></Field>
+      <Field label="File (PDF, PNG, JPG, WebP · max 20 MB)" name="file"><DirectFileInput id="file" name="file" kind="document" accept=".pdf,.png,.jpg,.jpeg,.webp" className="block w-full text-[13px]" required /></Field>
       <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" name="visible" defaultChecked className="accent-ink" /> Visible to customer</label>
       <div><Submit className="btn-outline-dark btn-sm" pendingText="Uploading…">Upload</Submit></div>
     </form>

@@ -49,4 +49,4 @@ Public tracking shows route, method, status, dates and milestones only — never
 
 ## Data model
 
-See `prisma/schema.prisma` (34 models) and `netlify/database/migrations/`, which include the append-only triggers on the log tables and the CHECK constraints on amounts and quantities.
+See `prisma/schema.prisma` (34 models) and `prisma/migrations/`, which include the append-only triggers on the log tables and the CHECK constraints on amounts and quantities.

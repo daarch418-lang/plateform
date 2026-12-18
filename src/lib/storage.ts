@@ -1,7 +1,8 @@
 import "server-only";
 import { mkdir, readFile, writeFile, unlink } from "node:fs/promises";
 import path from "node:path";
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand, CopyObjectCommand } from "@aws-sdk/client-s3";
+import { createHash } from "node:crypto";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { env } from "./env";
 import { randomToken, sha256, sign, safeEqual } from "./crypto";
@@ -12,6 +13,8 @@ import { randomToken, sha256, sign, safeEqual } from "./crypto";
  */
 const LOCAL_ROOT = path.join(process.cwd(), "storage");
 const s3Enabled = () => !!env.s3.bucket;
+/** True when files go to the S3 bucket, so the browser can upload straight to it (needed on hosts that cap request size, such as Vercel at 4.5 MB). */
+export const directUploadsEnabled = s3Enabled;
 
 let s3: S3Client | null = null;
 function client() {
@@ -49,7 +52,7 @@ export async function validateUpload(file: File, allowed: string[], maxBytes: nu
 }
 
 export async function putObject(prefix: string, ext: string, buf: Buffer, mime: string) {
-  if (env.isProd && !useS3()) throw new Error("Persistent file storage is not configured");
+  if (env.isProd && !s3Enabled()) throw new Error("Persistent file storage is not configured");
   const key = `${prefix}/${new Date().toISOString().slice(0, 7)}/${randomToken(18)}.${ext}`;
   if (s3Enabled()) {
     await client().send(new PutObjectCommand({ Bucket: env.s3.bucket, Key: key, Body: buf, ContentType: mime, ServerSideEncryption: env.s3.endpoint ? undefined : "AES256" }));
@@ -96,4 +99,61 @@ export async function readObject(key: string): Promise<Buffer> {
   if (!s3Enabled()) return readLocal(key);
   const res = await client().send(new GetObjectCommand({ Bucket: env.s3.bucket, Key: key }));
   return Buffer.from(await res.Body!.transformToByteArray());
+}
+
+// ───────────── Direct browser-to-bucket uploads ─────────────
+// The browser PUTs the file to a short-lived signed URL under incoming/. When the form is submitted the
+// server checks the stored bytes (size, signature, SHA-256), copies the object to its final private key and
+// deletes the incoming copy, so a ticket can be used only once. Abandoned uploads are removed by a bucket
+// lifecycle rule on incoming/ (see docs/DEPLOYMENT.md).
+
+const TICKET_TTL_SEC = 60 * 60;
+
+export async function createDirectUpload(kind: string, userId: string, mime: string, size: number, allowed: string[]) {
+  const sig = SIGNATURES.find((s) => s.mime === mime && allowed.includes(s.mime));
+  if (!sig) return { error: "File type not allowed." } as const;
+  const key = `incoming/${randomToken(18)}.${sig.ext}`;
+  const exp = Math.floor(Date.now() / 1000) + TICKET_TTL_SEC;
+  const url = await getSignedUrl(
+    client(),
+    new PutObjectCommand({ Bucket: env.s3.bucket, Key: key, ContentType: mime, ContentLength: size }),
+    { expiresIn: 600, signableHeaders: new Set(["content-type", "content-length"]) },
+  );
+  const ticket = [key, mime, size, exp, sign(`upload|${kind}|${userId}|${key}|${mime}|${size}|${exp}`)].join("|");
+  return { url, headers: { "Content-Type": mime }, ticket } as const;
+}
+
+/** Verifies a ticket from createDirectUpload, checks the uploaded bytes and moves them to prefix/. */
+export async function claimDirectUpload(ticket: string, kind: string, userId: string, prefix: string, allowed: string[], maxBytes: number) {
+  const [key, mime, sizeRaw, expRaw, mac] = ticket.split("|");
+  const size = Number(sizeRaw), exp = Number(expRaw);
+  if (!key || !mac || !key.startsWith("incoming/") || key.includes("..") || !safeEqual(sign(`upload|${kind}|${userId}|${key}|${mime}|${size}|${exp}`), mac)) {
+    return { error: "The upload could not be verified. Please choose the file again." } as const;
+  }
+  if (exp < Date.now() / 1000) return { error: "The upload expired. Please choose the file again." } as const;
+  const bucket = env.s3.bucket;
+  const head = await client().send(new HeadObjectCommand({ Bucket: bucket, Key: key })).catch(() => null);
+  if (!head) return { error: "The upload did not finish. Please choose the file again." } as const;
+  const reject = async (error: string) => { await deleteObject(key).catch(() => undefined); return { error } as const; };
+  const length = head.ContentLength ?? 0;
+  if (!length || length !== size || length > maxBytes) return reject(`File is too large (max ${Math.round(maxBytes / 1024 / 1024)} MB).`);
+
+  // Stream the object once: keep the first bytes for the type check and hash the whole file.
+  const res = await client().send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+  const hash = createHash("sha256");
+  let head16 = Buffer.alloc(0);
+  for await (const chunk of res.Body as AsyncIterable<Uint8Array>) {
+    if (head16.length < 16) head16 = Buffer.concat([head16, Buffer.from(chunk)]).subarray(0, 16);
+    hash.update(chunk);
+  }
+  const sig = SIGNATURES.find((s) => allowed.includes(s.mime) && s.test(head16));
+  if (!sig || sig.mime !== mime) return reject("File type not allowed.");
+
+  const finalKey = `${prefix}/${new Date().toISOString().slice(0, 7)}/${randomToken(18)}.${sig.ext}`;
+  await client().send(new CopyObjectCommand({
+    Bucket: bucket, Key: finalKey, CopySource: `${bucket}/${key}`, ContentType: mime, MetadataDirective: "REPLACE",
+    ServerSideEncryption: env.s3.endpoint ? undefined : "AES256",
+  }));
+  await deleteObject(key);
+  return { key: finalKey, mime: sig.mime, ext: sig.ext, sha: hash.digest("hex"), size: length } as const;
 }

@@ -9,7 +9,7 @@ import { audit } from "@/lib/audit";
 import { securityEvent } from "@/lib/security";
 import { randomToken, sha256 } from "@/lib/crypto";
 import { hashPassword } from "@/lib/auth";
-import { mailAvailable, sendMail } from "@/lib/mail";
+import { mailAvailable, trySendMail } from "@/lib/mail";
 import { STAFF_ROLES, ROLES } from "@/lib/rbac";
 import { email as emailSchema } from "@/lib/validation";
 import type { FormState } from "@/components/ui/Form";
@@ -29,9 +29,10 @@ export async function inviteEmployee(_: FormState, fd: FormData): Promise<FormSt
   });
   const token = randomToken(32);
   await db.verificationToken.create({ data: { userId: user.id, type: "PASSWORD_RESET", tokenHash: sha256(token), expiresAt: new Date(Date.now() + 72 * 3600_000) } });
-  await sendMail({ to: user.email, subject: "Your staff account invitation", text: `Hello ${name},\n\nAn account has been created for you as ${ROLES[role].name}. Set your password within 72 hours:\n${env.appUrl}/reset-password?token=${token}\n\nYou will be asked to set up two-step verification on first sign-in.` });
+  const sent = await trySendMail({ to: user.email, subject: "Your staff account invitation", text: `Hello ${name},\n\nAn account has been created for you as ${ROLES[role].name}. Set your password within 72 hours:\n${env.appUrl}/reset-password?token=${token}\n\nYou will be asked to set up two-step verification on first sign-in.` });
   await audit(actor, "employee.invite", "User", user.id, { role });
   revalidatePath("/admin/employees");
+  if (!sent) return { message: `The account for ${user.email} was created, but the invitation email could not be sent. Check the email settings, then use "Forgot password" on the sign-in page with that address to send a set-password link.` };
   return { ok: true, message: `Invitation sent to ${user.email}.` };
 }
 
@@ -97,6 +98,6 @@ export async function resetMfa(fd: FormData) {
   await revokeAllSessions(id, "mfa-reset-by-admin");
   await audit(actor, "user.mfa_reset", "User", id);
   await securityEvent("MFA_DISABLED", "HIGH", { userId: id, email: target.email, metadata: { resetBy: actor.id } });
-  await sendMail({ to: target.email, subject: "Two-step verification was reset", text: "An administrator reset two-step verification on your account after verifying your identity. You will be asked to set it up again when you next sign in. If you did not request this, contact your administrator immediately." }).catch(() => undefined);
+  await trySendMail({ to: target.email, subject: "Two-step verification was reset", text: "An administrator reset two-step verification on your account after verifying your identity. You will be asked to set it up again when you next sign in. If you did not request this, contact your administrator immediately." });
   revalidatePath("/admin/employees");
 }

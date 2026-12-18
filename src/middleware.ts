@@ -2,6 +2,16 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const SESSION_COOKIES = ["__Host-session", "session"];
 
+/** Origin of the private S3 bucket, which admin uploads are sent to directly from the browser. */
+function uploadOrigin(): string {
+  const bucket = process.env.S3_BUCKET?.trim();
+  if (!bucket) return "";
+  const endpoint = process.env.S3_ENDPOINT?.trim();
+  if (endpoint) return URL.canParse(endpoint) ? ` ${new URL(endpoint).origin}` : "";
+  const region = process.env.S3_REGION?.trim() || "us-east-1";
+  return ` https://${bucket}.s3.${region}.amazonaws.com https://${bucket}.s3.amazonaws.com`;
+}
+
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const method = req.method.toUpperCase();
@@ -35,7 +45,7 @@ export function middleware(req: NextRequest) {
     `img-src 'self' data: blob: https:`,
     `media-src 'self' blob: https:`,
     `font-src 'self'`,
-    `connect-src 'self'${dev ? " ws:" : ""}`,
+    `connect-src 'self'${uploadOrigin()}${dev ? " ws:" : ""}`,
     `frame-src https://www.openstreetmap.org`,
     `frame-ancestors 'none'`,
     `form-action 'self' https://checkout.stripe.com`,

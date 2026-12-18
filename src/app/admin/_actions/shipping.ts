@@ -10,7 +10,7 @@ import { audit } from "@/lib/audit";
 import { ref } from "@/lib/refs";
 import { notifyCustomer } from "@/lib/notify";
 import { STATUS_LABEL } from "@/lib/format";
-import { DOC_TYPES, putObject, validateUpload } from "@/lib/storage";
+import { receiveFile } from "@/lib/uploads";
 import { securityEvent } from "@/lib/security";
 import { fieldErrors, formObject, METHODS } from "@/lib/validation";
 import type { FormState } from "@/components/ui/Form";
@@ -104,10 +104,10 @@ export async function deleteTrackingEvent(fd: FormData) {
 
 export async function uploadDocument(_: FormState, fd: FormData): Promise<FormState> {
   const actor = await staffActor("documents.manage");
-  const file = fd.get("file") as File | null;
-  const v = await validateUpload(file as File, DOC_TYPES, 20 * 1024 * 1024);
+  const v = await receiveFile(fd, "file", "document", actor.id);
+  if (!v) return { message: "Please choose a file." };
   if ("error" in v) {
-    await securityEvent("UPLOAD_REJECTED", "LOW", { userId: actor.id, metadata: { name: file?.name, size: file?.size, reason: v.error } });
+    await securityEvent("UPLOAD_REJECTED", "LOW", { userId: actor.id, metadata: { reason: v.error } });
     return { message: v.error };
   }
   const shipmentId = opt(fd, "shipmentId"), inventoryId = opt(fd, "inventoryId");
@@ -115,10 +115,10 @@ export async function uploadDocument(_: FormState, fd: FormData): Promise<FormSt
   if (shipmentId) customerId = (await db.shipment.findUnique({ where: { id: shipmentId } }))?.customerId;
   if (inventoryId) customerId = (await db.vaultInventory.findUnique({ where: { id: inventoryId } }))?.customerId;
   const kind = s(fd, "kind") as never;
-  const title = s(fd, "title") || (file as File).name;
-  const key = await putObject("documents", v.ext, v.buf, v.mime);
+  const title = s(fd, "title") || v.name;
+  const key = v.key;
   const doc = await db.document.create({
-    data: { kind, title: title.slice(0, 200), storageKey: key, fileName: (file as File).name.slice(0, 200), mimeType: v.mime, sizeBytes: v.buf.length, sha256: v.sha, customerId, shipmentId, inventoryId, visibleToCustomer: fd.get("visible") === "on", uploadedById: actor.id },
+    data: { kind, title: title.slice(0, 200), storageKey: key, fileName: v.name, mimeType: v.mime, sizeBytes: v.size, sha256: v.sha, customerId, shipmentId, inventoryId, visibleToCustomer: fd.get("visible") === "on", uploadedById: actor.id },
   });
   await audit(actor, "document.upload", "Document", doc.id, { sha256: v.sha, shipmentId, inventoryId });
   if (customerId && doc.visibleToCustomer) await notifyCustomer(customerId, "New document available", title, "/portal/documents");

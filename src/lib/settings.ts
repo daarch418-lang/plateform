@@ -1,10 +1,7 @@
 import "server-only";
-import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/netlify-db";
 import { cache } from "react";
 import { z } from "zod";
-import { companySettings } from "../../db/schema";
-import { db, usesManagedDatabase } from "./db";
+import { db } from "./db";
 
 /**
  * All public company facts live here and are edited in Admin → Website content.
@@ -80,16 +77,8 @@ const DEFAULT_ABOUT: About = aboutSchema.parse({
   ],
 });
 
-const createManagedDb = () => drizzle();
-let managedDb: ReturnType<typeof createManagedDb> | undefined;
-
-async function readSetting(key: string) {
-  if (!usesManagedDatabase) return db.companySetting.findUnique({ where: { key }, select: { value: true } });
-
-  const connection = managedDb ??= createManagedDb();
-  const [row] = await connection.select({ value: companySettings.value })
-    .from(companySettings).where(eq(companySettings.key, key)).limit(1);
-  return row;
+function readSetting(key: string) {
+  return db.companySetting.findUnique({ where: { key }, select: { value: true } });
 }
 
 async function load<S extends z.ZodTypeAny>(key: string, schema: S, fallback: z.infer<S>): Promise<z.infer<S>> {
