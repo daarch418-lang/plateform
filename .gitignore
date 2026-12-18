@@ -13,3 +13,4 @@ tsconfig.tsbuildinfo
 
 # Vercel
 .vercel
+.neon
